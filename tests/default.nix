@@ -11,4 +11,5 @@ in
   loader-path = checkBridge (callPackage ./transitive/loader-path.nix { });
   executable-path = checkProbe (callPackage ./transitive/executable-path.nix { });
   rpath = checkProbe (callPackage ./transitive/rpath.nix { });
+  store-open = check ./store-open.nix;
 }
