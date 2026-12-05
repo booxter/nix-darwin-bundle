@@ -28,12 +28,11 @@ pkgs.runCommand "${drv.name}-bundle"
     install -Dm755 ${libredirect}/lib/libredirect.dylib "$redirect"
     install_name_tool -id @executable_path/../libexec/libredirect.dylib "$redirect"
     rcodesign sign "$redirect"
-    program="$out/bin/''${executable##*/}"
-    ${python}/bin/python ${./runtime/link.py} "$program"
-    rcodesign sign "$program"
 
     mkdir -p "$out/nix/store"
     while IFS= read -r path; do
       cp -R "$path" "$out/nix/store/"
     done < "$closure/store-paths"
+
+    ${python}/bin/python ${./runtime/relocate.py} "$out" "$out/bin/''${executable##*/}"
   ''
