@@ -6,6 +6,7 @@ let
 in
 {
   relocated-cli = check ./relocated-cli.nix;
+  groff = check ./groff.nix;
   script-cli = check ./script-cli.nix;
   linked-cli = check ./linked-cli.nix;
   same-name-dylibs = check ./same-name-dylibs.nix;
