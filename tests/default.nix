@@ -12,6 +12,7 @@ in
   executable-path = checkProbe (callPackage ./transitive/executable-path.nix { });
   rpath = checkProbe (callPackage ./transitive/rpath.nix { });
   native-helper = check ./native-helper;
+  dlopen = check ./dlopen;
   inherit (check ./store-open.nix) store-open compact-header;
   inherit (check ./store-paths)
     store-stdio

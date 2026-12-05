@@ -97,7 +97,27 @@
          return buf;
      }
 
-@@ -160,7 +200,7 @@
+@@ -91,6 +131,19 @@
+     return path;
+ }
+
++#ifdef __APPLE__
++// dyld resolves @loader_path and @rpath in the calling image. Its private
++// dlopen_from entry point lets us preserve that image across the wrapper.
++extern void *dlopen_from(const char *path, int mode, void *caller);
++
++WRAPPER(void *, dlopen)(const char *path, int mode)
++{
++    char buf[PATH_MAX];
++    return dlopen_from(rewrite(path, buf), mode, __builtin_return_address(0));
++}
++WRAPPER_DEF(dlopen)
++#endif
++
+ static char * rewrite_non_const(char * path, char * buf)
+ {
+     // as long as the argument `path` is non-const, we can consider discarding
+@@ -160,7 +213,7 @@
      if (open_needs_mode(flags)) {
          va_list ap;
          va_start(ap, flags);
@@ -106,7 +126,7 @@
          va_end(ap);
      }
      char buf[PATH_MAX];
-@@ -193,7 +233,7 @@
+@@ -193,7 +246,7 @@
      if (open_needs_mode(flags)) {
          va_list ap;
          va_start(ap, flags);
@@ -115,7 +135,7 @@
          va_end(ap);
      }
      char buf[PATH_MAX];
-@@ -529,6 +569,13 @@
+@@ -529,6 +582,13 @@
  {
      int (*system_real) (const char*) = LOOKUP_REAL(system);
 
