@@ -8,6 +8,9 @@ let
   };
   libredirect = pkgs.libredirect.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./runtime/libredirect-bundle.patch ];
+    postPatch = (old.postPatch or "") + ''
+      cp ${./runtime/shebang.h} shebang.h
+    '';
   });
   # LIEF can grow the Mach-O header when its padding is too small for the interposer load command.
   python = pkgs.python3.withPackages (ps: [ ps.lief ]);

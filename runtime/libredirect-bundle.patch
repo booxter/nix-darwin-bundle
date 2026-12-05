@@ -135,7 +135,36 @@
          va_end(ap);
      }
      char buf[PATH_MAX];
-@@ -529,6 +582,13 @@
+@@ -328,2 +381,4 @@
+
++#include "shebang.h"
++
+ WRAPPER(int, posix_spawn)(pid_t * pid, const char * path,
+@@ -338,3 +393,9 @@
+     char buf[PATH_MAX];
+-    return posix_spawn_real(pid, rewrite(path, buf), file_actions, attrp, argv, envp);
++    struct script_call call = {0};
++    int error = prepare_script_call(&call, rewrite(path, buf), argv);
++    if (!error) {
++        error = posix_spawn_real(pid, call.path, file_actions, attrp, call.argv, envp);
++    }
++    release_script_call(&call);
++    return error;
+ }
+@@ -376,3 +437,11 @@
+     char buf[PATH_MAX];
+-    return execve_real(rewrite(path, buf), argv, envp);
++    struct script_call call = {0};
++    int error = prepare_script_call(&call, rewrite(path, buf), argv);
++    if (!error) {
++        execve_real(call.path, call.argv, envp);
++        error = errno;
++    }
++    release_script_call(&call);
++    errno = error;
++    return -1;
+ }
+@@ -529,6 +598,13 @@
  {
      int (*system_real) (const char*) = LOOKUP_REAL(system);
 
