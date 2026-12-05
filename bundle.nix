@@ -9,6 +9,7 @@ let
       ./runtime/libredirect/system.patch
       ./runtime/libredirect/dlopen.patch
       ./runtime/libredirect/script-helpers.patch
+      ./runtime/libredirect/path-search.patch
     ];
   });
   # LIEF can grow the Mach-O header when its padding is too small for the interposer load command.

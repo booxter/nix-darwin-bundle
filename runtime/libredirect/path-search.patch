@@ -1,0 +1,161 @@
+Search the caller's PATH for bundled helpers
+
+For execvp and posix_spawnp, map each candidate after splitting PATH. A
+moved bundle can contain a colon, and spawn's child may have a separate
+environment. Forward explicit candidates through shebang handling and
+let libc handle its usual shell fallback.
+
+diff --git a/libredirect.c b/libredirect.c
+index a5c7879..03cadf9 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -380,6 +380,7 @@ WRAPPER(int, access)(const char * path, int mode)
+ WRAPPER_DEF(access)
+
+ #include "shebang.h"
++#include "path-search.h"
+
+ WRAPPER(int, posix_spawn)(pid_t * pid, const char * path,
+     const posix_spawn_file_actions_t * file_actions,
+@@ -406,12 +407,8 @@ WRAPPER(int, posix_spawnp)(pid_t * pid, const char * file,
+     const posix_spawnattr_t * attrp,
+     char * const argv[], char * const envp[])
+ {
+-    int (*posix_spawnp_real) (pid_t *, const char *,
+-        const posix_spawn_file_actions_t *,
+-        const posix_spawnattr_t *,
+-        char * const argv[], char * const envp[]) = LOOKUP_REAL(posix_spawnp);
+-    char buf[PATH_MAX];
+-    return posix_spawnp_real(pid, rewrite(file, buf), file_actions, attrp, argv, envp);
++    struct spawn_request spawn = {pid, file_actions, attrp, envp};
++    return search_path(file, argv, &spawn);
+ }
+ WRAPPER_DEF(posix_spawnp)
+
+@@ -425,9 +422,8 @@ WRAPPER_DEF(execv)
+
+ WRAPPER(int, execvp)(const char * path, char * const argv[])
+ {
+-    int (*execvp_real) (const char *, char * const argv[]) = LOOKUP_REAL(execvp);
+-    char buf[PATH_MAX];
+-    return execvp_real(rewrite(path, buf), argv);
++    errno = search_path(path, argv, NULL);
++    return -1;
+ }
+ WRAPPER_DEF(execvp)
+
+diff --git a/path-search.h b/path-search.h
+new file mode 100644
+index 0000000..9addcd1
+--- /dev/null
++++ b/path-search.h
+@@ -0,0 +1,109 @@
++#include <paths.h>
++#include <sys/uio.h>
++
++struct spawn_request {
++    pid_t *pid;
++    const posix_spawn_file_actions_t *actions;
++    const posix_spawnattr_t *attrs;
++    char *const *envp;
++};
++
++static int launch_candidate(const char *path, char *const argv[], const struct spawn_request *spawn)
++{
++    struct script_call call = {0};
++    int error = prepare_script_call(&call, path, argv);
++    if (!error) {
++        // The candidate contains a slash. Libc skips PATH lookup and retains
++        // the platform's shell fallback for executable text without a shebang.
++        if (spawn) {
++            error = posix_spawnp(spawn->pid, call.path, spawn->actions, spawn->attrs,
++                                 call.argv, spawn->envp);
++        } else {
++            execvp(call.path, call.argv);
++            error = errno;
++        }
++    }
++    release_script_call(&call);
++    return error;
++}
++
++static void report_long_directory(const char *dir, size_t len)
++{
++    // execvp reports and skips an overlong entry. Avoid stdio after fork.
++    char prefix[] = "execvP: ";
++    char suffix[] = ": path too long\n";
++    struct iovec message[] = {
++        {prefix, sizeof(prefix) - 1},
++        {(void *)dir, len},
++        {suffix, sizeof(suffix) - 1},
++    };
++    (void)writev(STDERR_FILENO, message, 3);
++}
++
++static int search_path(const char *file, char *const argv[], const struct spawn_request *spawn)
++{
++    char mapped[PATH_MAX];
++    if (!*file) {
++        return ENOENT;
++    }
++    if (strchr(file, '/')) {
++        return launch_candidate(rewrite(file, mapped), argv, spawn);
++    }
++
++    // Both Darwin APIs search the parent's PATH, even with a separate spawn envp.
++    const char *path = getenv("PATH");
++    if (!path) {
++        path = _PATH_DEFPATH;
++    }
++    size_t name_len = strlen(file);
++    int search_error = ENOENT;
++    const char *next;
++    for (const char *dir = path; dir; dir = next) {
++        size_t len = strcspn(dir, ":");
++        next = dir[len] ? dir + len + 1 : NULL;
++        if (!len) {
++            dir = ".";
++            len = 1;
++        }
++
++        char candidate[PATH_MAX];
++        if (len + name_len + 2 > sizeof(candidate)) {
++            if (spawn) {
++                return ENAMETOOLONG;
++            }
++            report_long_directory(dir, len);
++            continue;
++        }
++        memcpy(candidate, dir, len);
++        candidate[len] = '/';
++        memcpy(candidate + len + 1, file, name_len + 1);
++
++        const char *target = rewrite(candidate, mapped);
++        int error = launch_candidate(target, argv, spawn);
++        switch (error) {
++        case ENOENT:
++        case ENOTDIR:
++        case ELOOP:
++        case ENAMETOOLONG:
++            continue;
++        case 0:
++        case E2BIG:
++        case ENOMEM:
++        case ETXTBSY:
++            return error;
++        default:
++            break;
++        }
++
++        // Darwin continues past inaccessible directories, but remembers a
++        // visible candidate that lacked execute permission if none succeed.
++        struct stat st;
++        if (stat(target, &st) == 0) {
++            if (error != EACCES) {
++                return error;
++            }
++            search_error = EACCES;
++        }
++    }
++    return search_error;
++}
