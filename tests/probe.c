@@ -4,10 +4,16 @@
 #include <mach-o/dyld.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "--argv0") == 0) {
+        puts(argv[0]);
+        return 0;
+    }
+
     char path[PATH_MAX], resolved[PATH_MAX];
     uint32_t size = sizeof(path);
     if (_NSGetExecutablePath(path, &size) || !realpath(path, resolved)) {

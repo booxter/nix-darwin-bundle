@@ -11,6 +11,21 @@ static const char store_path[] = {
 #embed <program-path>
 };
 
+static int names_launcher(const char *arg0, const char *launcher)
+{
+    const char *name = strrchr(launcher, '/') + 1;
+    const char *slash = strrchr(arg0, '/');
+    if (!slash) {
+        return strcmp(arg0, name) == 0;
+    }
+    if (strcmp(slash + 1, name) != 0) {
+        return 0;
+    }
+
+    char resolved[PATH_MAX];
+    return realpath(arg0, resolved) && strcmp(resolved, launcher) == 0;
+}
+
 int main(int argc, char **argv, char **envp)
 {
     char image[PATH_MAX], resolved[PATH_MAX], bin[PATH_MAX], program[PATH_MAX];
@@ -24,6 +39,11 @@ int main(int argc, char **argv, char **envp)
     }
     if (strlcat(program, store_path, sizeof(program)) >= sizeof(program)) {
         errx(126, "bundled program path too long");
+    }
+    // Programs such as groff find sibling helpers through argv[0]. Keep an
+    // explicit alias for programs that dispatch on the caller's chosen name.
+    if (argc && names_launcher(argv[0], resolved)) {
+        argv[0] = program;
     }
     execve(program, argv, envp);
     err(errno == ENOENT ? 127 : 126, "%s", program);

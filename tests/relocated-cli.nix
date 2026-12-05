@@ -20,5 +20,10 @@ runCommand "relocated-cli" { } ''
   cd elsewhere
   actual=$(env -i "$root/bin/probe")
   [[ "$actual" == "bundle-ok" ]]
+  [[ "$(PATH="$root/bin" probe --argv0)" == "$root${probe}/bin/probe" ]]
+  actual=$(exec -a custom-name "$root/bin/probe" --argv0)
+  [[ "$actual" == custom-name ]]
+  ln -s "$root/bin/probe" alias
+  [[ "$(./alias --argv0)" == ./alias ]]
   touch "$out"
 ''
