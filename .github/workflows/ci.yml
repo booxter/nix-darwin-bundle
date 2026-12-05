@@ -1,0 +1,22 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          # The relocation checks rely on the sandbox hiding the original store files.
+          extra_nix_config: sandbox = true
+
+      - name: Check Nix formatting
+        run: nix fmt --no-write-lock-file -- --ci
+
+      - name: Run flake checks
+        run: nix flake check --no-write-lock-file --print-build-logs
