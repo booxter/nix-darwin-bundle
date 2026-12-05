@@ -27,7 +27,7 @@ let
 
       mkdir elsewhere
       cd elsewhere
-      actual=$("$root/bin/probe")
+      actual=$(env -i "$root/bin/probe")
       if [[ "$actual" != relocated ]]; then
         echo "Expected the bundled file, read '$actual'" >&2
         exit 1
