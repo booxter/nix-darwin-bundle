@@ -1,0 +1,27 @@
+Read the promoted mode argument in open and openat
+
+Darwin promotes mode_t to int in variadic calls. Read that type when
+forwarding file creation permissions.
+
+diff --git a/libredirect.c b/libredirect.c
+index d0b9ae8..16ae9e9 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -160,7 +160,7 @@ WRAPPER(int, open)(const char * path, int flags, ...)
+     if (open_needs_mode(flags)) {
+         va_list ap;
+         va_start(ap, flags);
+-        mode = va_arg(ap, mode_t);
++        mode = va_arg(ap, int); // Darwin's mode_t is promoted in variadic calls.
+         va_end(ap);
+     }
+     char buf[PATH_MAX];
+@@ -193,7 +193,7 @@ WRAPPER(int, openat)(int dirfd, const char * path, int flags, ...)
+     if (open_needs_mode(flags)) {
+         va_list ap;
+         va_start(ap, flags);
+-        mode = va_arg(ap, mode_t);
++        mode = va_arg(ap, int);
+         va_end(ap);
+     }
+     char buf[PATH_MAX];

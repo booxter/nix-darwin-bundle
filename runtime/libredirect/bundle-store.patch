@@ -1,0 +1,78 @@
+Find the bundled store relative to libredirect.dylib
+
+When NIX_REDIRECTS is unset, locate the loaded dylib and map /nix/store/
+to nix/store under the bundle root. Accept paths already inside the
+bundle so a bundle located in the real store also works.
+
+diff --git a/libredirect.c b/libredirect.c
+index 10eb812..bdb2c74 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -15,6 +15,8 @@
+ #include <string.h>
+ #include <spawn.h>
+ #include <dirent.h>
++#include <err.h>
++#include <libgen.h>
+ #include <pthread.h>
+
+ #define MAX_REDIRECTS 128
+@@ -40,11 +42,44 @@ static char * from[MAX_REDIRECTS];
+ static char * to[MAX_REDIRECTS];
+
+ static pthread_once_t init_once = PTHREAD_ONCE_INIT;
++static char bundle_root[PATH_MAX];
++
++static void init_bundle_redirect(void)
++{
++    Dl_info image;
++    char path[PATH_MAX], libexec[PATH_MAX];
++    static char store[PATH_MAX];
++
++    if (!dladdr(init_bundle_redirect, &image)) {
++        errx(1, "libredirect: cannot locate bundled dylib");
++    }
++
++    // Calls to open from the interposer reach libc directly. F_GETPATH gives
++    // us the canonical path without reentering our wrappers during init.
++    int fd = open(image.dli_fname, O_RDONLY | O_CLOEXEC);
++    if (fd < 0 || fcntl(fd, F_GETPATH, path) < 0) {
++        err(1, "libredirect: %s", image.dli_fname);
++    }
++    close(fd);
++    if (!dirname_r(path, libexec) || !dirname_r(libexec, bundle_root)) {
++        err(1, "libredirect: bundle root");
++    }
++    if (snprintf(store, sizeof(store), "%s/nix/store/", bundle_root) >= (int)sizeof(store)) {
++        errx(1, "libredirect: bundle path too long");
++    }
++
++    from[0] = "/nix/store/";
++    to[0] = store;
++    nrRedirects = 1;
++}
+
+ static void init(void)
+ {
+     char * spec = getenv("NIX_REDIRECTS");
+-    if (!spec) return;
++    if (!spec) {
++        init_bundle_redirect();
++        return;
++    }
+
+     char * spec2 = malloc(strlen(spec) + 1);
+     strcpy(spec2, spec);
+@@ -73,6 +108,12 @@ static const char * rewrite(const char * volatile path, char * buf)
+
+     // Other dylibs can access files from constructors before main runs.
+     pthread_once(&init_once, init);
++    if (bundle_root[0]) {
++        size_t n = strlen(bundle_root);
++        if (!strncmp(path, bundle_root, n) && (path[n] == '/' || path[n] == '\0')) {
++            return path;
++        }
++    }
+
+     for (int n = 0; n < nrRedirects; ++n) {
+         int len = strlen(from[n]);

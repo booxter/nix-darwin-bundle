@@ -1,0 +1,27 @@
+Report overlong redirected paths through the filesystem call
+
+Expanding a store path can exceed PATH_MAX. Pass the expanded path to
+the wrapped call so the caller can receive ENAMETOOLONG.
+
+diff --git a/libredirect.c b/libredirect.c
+index 16ae9e9..a72cbb1 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -82,10 +82,15 @@ static const char * rewrite(const char * volatile path, char * buf)
+
+     for (int n = 0; n < nrRedirects; ++n) {
+         int len = strlen(from[n]);
+         if (strncmp(path, from[n], len) != 0) continue;
+-        if (snprintf(buf, PATH_MAX, "%s%s", to[n], path + len) >= PATH_MAX)
+-            abort();
++        if (snprintf(buf, PATH_MAX, "%s%s", to[n], path + len) >= PATH_MAX) {
++            // Let the filesystem call report ENAMETOOLONG for the expanded path.
++            // Both the physical bundle root and a valid input path fit in PATH_MAX.
++            static _Thread_local char long_path[2 * PATH_MAX];
++            snprintf(long_path, sizeof(long_path), "%s%s", to[n], path + len);
++            return long_path;
++        }
+         return buf;
+     }
+
+     return path;

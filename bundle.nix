@@ -7,10 +7,15 @@ let
     vendorHash = null;
   };
   libredirect = pkgs.libredirect.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./runtime/libredirect-bundle.patch ];
-    postPatch = (old.postPatch or "") + ''
-      cp ${./runtime/shebang.h} shebang.h
-    '';
+    patches = (old.patches or [ ]) ++ [
+      ./runtime/libredirect/open-mode.patch
+      ./runtime/libredirect/long-paths.patch
+      ./runtime/libredirect/lazy-init.patch
+      ./runtime/libredirect/bundle-store.patch
+      ./runtime/libredirect/system.patch
+      ./runtime/libredirect/dlopen.patch
+      ./runtime/libredirect/script-helpers.patch
+    ];
   });
   # LIEF can grow the Mach-O header when its padding is too small for the interposer load command.
   python = pkgs.python3.withPackages (ps: [ ps.lief ]);

@@ -1,0 +1,23 @@
+Pass system commands through in bundle mode
+
+Bundled programs already link libredirect. Passing the command directly
+to system keeps the bundle path out of shell syntax and avoids preloading
+libredirect into the system shell.
+
+diff --git a/libredirect.c b/libredirect.c
+index bdb2c74..48f2248 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -569,7 +569,12 @@ WRAPPER(int, system)(const char *command)
+ {
+     int (*system_real) (const char*) = LOOKUP_REAL(system);
+
++    // The bundle links this dylib directly. Preloading it into an unrelated
++    // shell would also put the bundle path (possibly shell syntax) in a command.
+     pthread_once(&init_once, init);
++    if (bundle_root[0]) {
++        return system_real(command);
++    }
+
+     char newCommand[SYSTEM_CMD_MAX];
+     rewriteSystemCall(command, newCommand);
