@@ -18,6 +18,7 @@ in
   relocated-cli = check ./relocated-cli.nix;
   groff = isolatedCheck ./groff.nix;
   system-shell = isolatedCheck ./system-shell;
+  store-symlink = isolatedCheck ./store-symlink;
   script-cli = check ./script-cli.nix;
   linked-cli = check ./linked-cli.nix;
   same-name-dylibs = check ./same-name-dylibs.nix;

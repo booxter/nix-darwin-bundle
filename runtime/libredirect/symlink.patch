@@ -1,0 +1,28 @@
+Inspect symlinks at their redirected paths
+
+Map the link name for lstat and readlink. Darwin returns the metadata and
+target bytes of the link in the bundle, including for dangling links.
+
+diff --git a/libredirect.c b/libredirect.c
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -308,3 +308,19 @@
+ WRAPPER_DEF(stat)
+
++#ifdef __APPLE__
++WRAPPER(int, lstat)(const char *path, struct stat *st)
++{
++    char buf[PATH_MAX];
++    return lstat(rewrite(path, buf), st);
++}
++WRAPPER_DEF(lstat)
++
++WRAPPER(ssize_t, readlink)(const char *path, char *target, size_t size)
++{
++    char buf[PATH_MAX];
++    return readlink(rewrite(path, buf), target, size);
++}
++WRAPPER_DEF(readlink)
++#endif
++
+ // In musl libc, stat64 is simply a macro for stat
