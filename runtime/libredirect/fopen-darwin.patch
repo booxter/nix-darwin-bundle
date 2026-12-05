@@ -1,0 +1,23 @@
+Redirect fopen for callers using Darwin's unlimited streams
+
+The SDK binds fopen to a separate symbol with _DARWIN_C_SOURCE or
+_DARWIN_UNLIMITED_STREAMS. Forward to that symbol to preserve its semantics.
+
+diff --git a/libredirect.c b/libredirect.c
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -228,3 +228,14 @@
+ WRAPPER_DEF(fopen)
+
++#ifdef __APPLE__
++extern FILE *fopen_unlimited(const char *, const char *) __DARWIN_EXTSN(fopen);
++
++WRAPPER(FILE *, fopen_unlimited)(const char *path, const char *mode)
++{
++    char buf[PATH_MAX];
++    return fopen_unlimited(rewrite(path, buf), mode);
++}
++WRAPPER_DEF(fopen_unlimited)
++#endif
++
+ #ifdef __GLIBC__

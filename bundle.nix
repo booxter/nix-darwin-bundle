@@ -3,6 +3,7 @@ let
   libredirect = pkgs.libredirect.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       ./runtime/libredirect/open-mode.patch
+      ./runtime/libredirect/fopen-darwin.patch
       ./runtime/libredirect/long-paths.patch
       ./runtime/libredirect/lazy-init.patch
       ./runtime/libredirect/bundle-store.patch
