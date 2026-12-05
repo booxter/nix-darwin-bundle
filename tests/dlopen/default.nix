@@ -5,16 +5,20 @@
   zstd,
 }:
 let
+  state = runCommandCC "plugin-state" { } ''
+    mkdir -p "$out/lib"
+    "$CC" -dynamiclib ${./state.c} -install_name "$out/lib/libstate.dylib" -o "$out/lib/libstate.dylib"
+  '';
   plugins = runCommandCC "dlopen-plugins" { buildInputs = [ zstd ]; } ''
     dir="$out/plugins"
     mkdir -p "$dir/deps"
     "$CC" -dynamiclib ${./sibling.c} -o "$dir/deps/sibling.dylib"
-    "$CC" -bundle ${./plugin.c} ${../transitive/bridge.c} -lzstd \
+    "$CC" -bundle ${./plugin.c} ${../transitive/bridge.c} -lzstd ${state}/lib/libstate.dylib \
       -Wl,-rpath,@loader_path/deps -o "$dir/probe.so"
   '';
   host = runCommandCC "dlopen-host" { meta.mainProgram = "host"; } ''
     mkdir -p "$out/bin"
-    "$CC" '-DPLUGIN="${plugins}/plugins/probe.so"' ${./host.c} -o "$out/bin/host"
+    "$CC" '-DPLUGIN="${plugins}/plugins/probe.so"' ${./host.c} ${state}/lib/libstate.dylib -o "$out/bin/host"
   '';
 in
 runCommand "dlopen-relocation" { } ''

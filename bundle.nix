@@ -1,11 +1,5 @@
 pkgs:
 let
-  bundler = pkgs.buildGoModule {
-    pname = "nix-darwin-bundle";
-    version = "0";
-    src = ./bundler;
-    vendorHash = null;
-  };
   libredirect = pkgs.libredirect.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       ./runtime/libredirect/open-mode.patch
@@ -32,13 +26,9 @@ pkgs.runCommandCC "${drv.name}-bundle"
   }
   ''
     program="$out/bin/''${executable##*/}"
-    if head -c 2 "$executable" | grep -q '^#!'; then
-      mkdir -p "$out/bin"
-      printf '%s\0' "$executable" > script-path
-      "$CC" -std=c23 --embed-dir=. ${./runtime/script-launcher.c} -o "$program"
-    else
-      ${bundler}/bin/nix-darwin-bundle "$executable" "$out"
-    fi
+    mkdir -p "$out/bin"
+    printf '%s\0' "$executable" > program-path
+    "$CC" -std=c23 --embed-dir=. ${./runtime/launcher.c} -o "$program"
 
     redirect="$out/libexec/libredirect.dylib"
     install -Dm755 ${libredirect}/lib/libredirect.dylib "$redirect"
@@ -50,5 +40,5 @@ pkgs.runCommandCC "${drv.name}-bundle"
       cp -R "$path" "$out/nix/store/"
     done < "$closure/store-paths"
 
-    ${python}/bin/python ${./runtime/relocate.py} "$out" "$program"
+    ${python}/bin/python ${./runtime/relocate.py} "$out" "$executable"
   ''

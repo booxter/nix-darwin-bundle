@@ -8,6 +8,7 @@ in
   relocated-cli = check ./relocated-cli.nix;
   script-cli = check ./script-cli.nix;
   linked-cli = check ./linked-cli.nix;
+  same-name-dylibs = check ./same-name-dylibs.nix;
   transitive-cli = checkBridge (callPackage ./transitive/absolute.nix { });
   loader-path = checkBridge (callPackage ./transitive/loader-path.nix { });
   executable-path = checkProbe (callPackage ./transitive/executable-path.nix { });

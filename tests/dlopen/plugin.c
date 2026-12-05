@@ -3,9 +3,14 @@
 #include <stdio.h>
 
 const char *zstd_path(void);
+int *shared_value(void);
 
 void probe(const char *path)
 {
+    if (*shared_value() != 37) {
+        errx(1, "plugin cannot see the value set by the host");
+    }
+
     void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
         errx(1, "dlopen(%s): %s", path, dlerror());

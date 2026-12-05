@@ -5,21 +5,20 @@
 }:
 let
   probe = runCommandCC "bundle-probe" { meta.mainProgram = "probe"; } ''
-    mkdir -p "$out/bin"
+    mkdir -p "$out/bin" "$out/share"
+    echo original > "$out/share/message"
     "$CC" ${./probe.c} -o "$out/bin/probe"
   '';
-  bundled = bundle probe;
 in
 runCommand "relocated-cli" { } ''
-  if [[ ${bundled} == ${probe} ]]; then
-    echo "Bundler returned the original package" >&2
-    exit 1
-  fi
-
-  cp -R ${bundled} "moved bundle"
-  executable="$PWD/moved bundle/bin/probe"
-  [[ "$(realpath "$executable")" == "$PWD/moved bundle/"* ]]
-  actual=$("$executable")
+  root="$(pwd -P)/moved bundle"
+  cp -R ${bundle probe} "$root"
+  message="$root${probe}/share/message"
+  chmod u+w "$message"
+  echo bundle-ok > "$message"
+  mkdir elsewhere
+  cd elsewhere
+  actual=$(env -i "$root/bin/probe")
   [[ "$actual" == "bundle-ok" ]]
   touch "$out"
 ''

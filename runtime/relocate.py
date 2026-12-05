@@ -66,10 +66,22 @@ def rewrite_image(path, store, interposer):
         subprocess.run(["rcodesign", "sign", path], check=True)
 
 
-def relocate(bundle, program):
+def check_entrypoint(executable):
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise ValueError(f"missing or non-executable entry point: {executable}")
+    with executable.open("rb") as file:
+        if file.read(2) == b"#!":
+            return
+    images = lief.MachO.parse(executable) if lief.is_macho(executable) else None
+    if not images or not all(image.header.file_type == FILE_TYPE.EXECUTE for image in images):
+        raise ValueError(f"expected a Mach-O executable or script: {executable}")
+
+
+def relocate(bundle, executable):
+    check_entrypoint(executable)
     store = bundle / "nix/store"
     interposer = bundle / "libexec/libredirect.dylib"
-    rewrite_image(program, store, interposer)
+    rewrite_image(bundle / "bin" / executable.name, store, interposer)
 
     # Nix copied the full transitive closure, so every store target is already
     # in place and one walk suffices regardless of dependency order.

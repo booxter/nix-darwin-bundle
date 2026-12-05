@@ -2,6 +2,8 @@
 #include <err.h>
 #include <stdio.h>
 
+int *shared_value(void);
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -11,6 +13,7 @@ int main(int argc, char **argv)
         errx(1, "dlopen(NULL): %s", dlerror());
     }
 
+    *shared_value() = 37;
     void *plugin = dlopen(PLUGIN, RTLD_NOW | RTLD_LOCAL);
     if (!plugin) {
         errx(1, "dlopen(%s): %s", PLUGIN, dlerror());
