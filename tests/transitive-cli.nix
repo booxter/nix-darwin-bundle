@@ -1,15 +1,38 @@
 {
   bundle,
+  cctools,
+  lib,
+  rcodesign,
   runCommand,
   runCommandCC,
+  useLoaderPath ? false,
   zstd,
 }:
 let
-  bridge = runCommandCC "bridge" { buildInputs = [ zstd ]; } ''
-    mkdir -p "$out/lib"
-    "$CC" -dynamiclib -install_name "$out/lib/libbridge.dylib" \
-      ${./transitive/bridge.c} -lzstd -o "$out/lib/libbridge.dylib"
-  '';
+  bridge =
+    runCommandCC "bridge"
+      {
+        buildInputs = [ zstd ];
+        nativeBuildInputs = lib.optionals useLoaderPath [
+          cctools
+          rcodesign
+        ];
+      }
+      ''
+        mkdir -p "$out/lib"
+        zstd=-lzstd
+        ${lib.optionalString useLoaderPath ''
+          # Link the bridge against a dylib that advertises a loader-relative install name.
+          mkdir -p "$out/lib/nested"
+          zstd="$out/lib/nested/libzstd.dylib"
+          cp -L ${lib.getLib zstd}/lib/libzstd.dylib "$zstd"
+          chmod u+w "$zstd"
+          install_name_tool -id @loader_path/nested/libzstd.dylib "$zstd"
+          rcodesign sign "$zstd"
+        ''}
+        "$CC" -dynamiclib -install_name "$out/lib/libbridge.dylib" \
+          ${./transitive/bridge.c} "$zstd" -o "$out/lib/libbridge.dylib"
+      '';
   probe = runCommandCC "transitive-probe" { meta.mainProgram = "probe"; } ''
     mkdir -p "$out/bin"
     "$CC" ${./transitive/probe.c} -L${bridge}/lib -lbridge -o "$out/bin/probe"

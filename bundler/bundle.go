@@ -27,12 +27,16 @@ func isSystemLibrary(path string) bool {
 }
 
 func bundle(executable, output string) error {
+	source, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return err
+	}
 	writer := bundleWriter{
 		libDir: filepath.Join(output, "lib"),
 		copied: make(map[string]string),
 	}
 	target := filepath.Join(output, "bin", filepath.Base(executable))
-	return writer.copyImage(executable, target, macho.TypeExec)
+	return writer.copyImage(source, target, macho.TypeExec)
 }
 
 type bundleWriter struct {
@@ -69,11 +73,14 @@ func (b *bundleWriter) copyImage(source, target string, kind macho.Type) error {
 		changes = append(changes, "-id", "@rpath/"+filepath.Base(target))
 	}
 	for _, library := range libraries {
-		if !filepath.IsAbs(library) || isSystemLibrary(library) {
+		path := library
+		if suffix, ok := strings.CutPrefix(library, "@loader_path/"); ok {
+			path = filepath.Join(filepath.Dir(source), suffix)
+		} else if !filepath.IsAbs(library) || isSystemLibrary(library) {
 			continue
 		}
 
-		dst, err := b.copyLibrary(library)
+		dst, err := b.copyLibrary(path)
 		if err != nil {
 			return err
 		}
