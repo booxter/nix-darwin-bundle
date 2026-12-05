@@ -11,6 +11,7 @@ let
       -install_name @executable_path/../libexec/store-open.dylib \
       ${./runtime/store-open.c} -o "$out"
   '';
+  # LIEF can grow the Mach-O header when its padding is too small for the interposer load command.
   python = pkgs.python3.withPackages (ps: [ ps.lief ]);
 in
 drv:
