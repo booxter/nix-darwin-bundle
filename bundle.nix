@@ -6,11 +6,9 @@ let
     src = ./bundler;
     vendorHash = null;
   };
-  storeOpen = pkgs.runCommandCC "store-open.dylib" { } ''
-    "$CC" -dynamiclib -Wall -Wextra -Werror \
-      -install_name @executable_path/../libexec/store-open.dylib \
-      ${./runtime/store-open.c} -o "$out"
-  '';
+  libredirect = pkgs.libredirect.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./runtime/libredirect-bundle.patch ];
+  });
   # LIEF can grow the Mach-O header when its padding is too small for the interposer load command.
   python = pkgs.python3.withPackages (ps: [ ps.lief ]);
 in
@@ -26,7 +24,10 @@ pkgs.runCommand "${drv.name}-bundle"
   }
   ''
     ${bundler}/bin/nix-darwin-bundle "$executable" "$out"
-    install -Dm755 ${storeOpen} "$out/libexec/store-open.dylib"
+    redirect="$out/libexec/libredirect.dylib"
+    install -Dm755 ${libredirect}/lib/libredirect.dylib "$redirect"
+    install_name_tool -id @executable_path/../libexec/libredirect.dylib "$redirect"
+    rcodesign sign "$redirect"
     program="$out/bin/''${executable##*/}"
     ${python}/bin/python ${./runtime/link.py} "$program"
     rcodesign sign "$program"
