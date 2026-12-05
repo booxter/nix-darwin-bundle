@@ -32,16 +32,18 @@ func bundle(executable, output string) error {
 		return err
 	}
 	writer := bundleWriter{
-		libDir: filepath.Join(output, "lib"),
-		copied: make(map[string]string),
+		executableDir: filepath.Dir(source),
+		libDir:        filepath.Join(output, "lib"),
+		copied:        make(map[string]string),
 	}
 	target := filepath.Join(output, "bin", filepath.Base(executable))
 	return writer.copyImage(source, target, macho.TypeExec)
 }
 
 type bundleWriter struct {
-	libDir string
-	copied map[string]string // resolved source path to bundled path
+	executableDir string
+	libDir        string
+	copied        map[string]string // resolved source path to bundled path
 }
 
 func (b *bundleWriter) copyLibrary(path string) (string, error) {
@@ -76,6 +78,8 @@ func (b *bundleWriter) copyImage(source, target string, kind macho.Type) error {
 		path := library
 		if suffix, ok := strings.CutPrefix(library, "@loader_path/"); ok {
 			path = filepath.Join(filepath.Dir(source), suffix)
+		} else if suffix, ok := strings.CutPrefix(library, "@executable_path/"); ok {
+			path = filepath.Join(b.executableDir, suffix)
 		} else if !filepath.IsAbs(library) || isSystemLibrary(library) {
 			continue
 		}

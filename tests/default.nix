@@ -1,11 +1,13 @@
 { bundle, callPackage }:
 let
   check = path: callPackage path { inherit bundle; };
-  checkBridge = check ./transitive-cli.nix;
+  checkProbe = check ./transitive-cli.nix;
+  checkBridge = bridge: checkProbe (callPackage ./transitive/probe.nix { inherit bridge; });
 in
 {
   relocated-cli = check ./relocated-cli.nix;
   linked-cli = check ./linked-cli.nix;
   transitive-cli = checkBridge (callPackage ./transitive/absolute.nix { });
   loader-path = checkBridge (callPackage ./transitive/loader-path.nix { });
+  executable-path = checkProbe (callPackage ./transitive/executable-path.nix { });
 }
