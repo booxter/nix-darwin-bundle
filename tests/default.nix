@@ -15,7 +15,7 @@ in
   rpath = checkProbe (callPackage ./transitive/rpath.nix { });
   native-helper = check ./native-helper;
   script-helper = check ./script-helper;
-  path-search = check ./path-search;
+  inherit (check ./path-search) path-search path-search-libc;
   dlopen = check ./dlopen;
   inherit (check ./store-open.nix) store-open compact-header;
   inherit (check ./store-paths)

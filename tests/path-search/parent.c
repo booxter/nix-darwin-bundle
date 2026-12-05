@@ -1,10 +1,18 @@
 #include <err.h>
 #include <errno.h>
 #include <spawn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+static int launch_error(int error)
+{
+    // A helper can exit with the same number as an errno.
+    fprintf(stderr, "launch error %d\n", error);
+    return error;
+}
 
 int main(int argc, char **argv)
 {
@@ -20,7 +28,7 @@ int main(int argc, char **argv)
     char **args = argv + 3;
     if (strcmp(argv[1], "exec") == 0) {
         execvp(args[0], args);
-        return errno;
+        return launch_error(errno);
     }
     char *empty_env[] = {NULL};
     posix_spawn_file_actions_t actions;
@@ -36,7 +44,7 @@ int main(int argc, char **argv)
     error = posix_spawnp(&child, args[0], &actions, NULL, args, empty_env);
     posix_spawn_file_actions_destroy(&actions);
     if (error) {
-        return error;
+        return launch_error(error);
     }
     int status;
     if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status)) {
