@@ -10,4 +10,5 @@ in
   transitive-cli = checkBridge (callPackage ./transitive/absolute.nix { });
   loader-path = checkBridge (callPackage ./transitive/loader-path.nix { });
   executable-path = checkProbe (callPackage ./transitive/executable-path.nix { });
+  rpath = checkProbe (callPackage ./transitive/rpath.nix { });
 }
