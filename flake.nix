@@ -26,10 +26,8 @@
           ''
             ${bundler}/bin/nix-darwin-bundle "$executable" "$out"
           '';
-      checks.aarch64-darwin.relocated-cli = pkgs.callPackage ./tests/relocated-cli.nix {
-        bundle = self.bundlers.aarch64-darwin.default;
-      };
-      checks.aarch64-darwin.linked-cli = pkgs.callPackage ./tests/linked-cli.nix {
+      checks.aarch64-darwin = import ./tests {
+        inherit (pkgs) callPackage;
         bundle = self.bundlers.aarch64-darwin.default;
       };
       formatter.aarch64-darwin = pkgs.nixfmt-tree;
