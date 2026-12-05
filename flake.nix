@@ -10,7 +10,7 @@
     {
       bundlers.aarch64-darwin.default = bundle;
       checks.aarch64-darwin = import ./tests {
-        inherit (pkgs) callPackage;
+        inherit (pkgs) callPackage runCommand;
         inherit bundle;
       };
       formatter.aarch64-darwin = pkgs.nixfmt-tree;

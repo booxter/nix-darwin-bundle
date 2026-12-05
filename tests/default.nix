@@ -1,12 +1,23 @@
-{ bundle, callPackage }:
+{
+  bundle,
+  callPackage,
+  runCommand,
+}:
 let
   check = path: callPackage path { inherit bundle; };
+  archiveBundle =
+    drv:
+    runCommand "${drv.name}-bundle.tar.gz" { allowedReferences = [ ]; } ''
+      tar -C ${bundle drv} -czf "$out" .
+    '';
+  isolatedCheck = path: callPackage path { inherit archiveBundle; };
   checkProbe = check ./transitive-cli.nix;
   checkBridge = bridge: checkProbe (callPackage ./transitive/probe.nix { inherit bridge; });
 in
 {
   relocated-cli = check ./relocated-cli.nix;
-  groff = check ./groff.nix;
+  groff = isolatedCheck ./groff.nix;
+  system-shell = isolatedCheck ./system-shell;
   script-cli = check ./script-cli.nix;
   linked-cli = check ./linked-cli.nix;
   same-name-dylibs = check ./same-name-dylibs.nix;

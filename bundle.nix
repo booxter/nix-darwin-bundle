@@ -12,6 +12,7 @@ let
       ./runtime/libredirect/script-helpers.patch
       ./runtime/libredirect/path-search.patch
       ./runtime/libredirect/relative-scripts.patch
+      ./runtime/libredirect/bundled-shell.patch
     ];
     env = (old.env or { }) // {
       C_INCLUDE_PATH = "${pkgs.darwin.xnuHeaders}/include";
@@ -24,7 +25,12 @@ drv:
 pkgs.runCommandCC "${drv.name}-bundle"
   {
     executable = pkgs.lib.getExe drv;
-    closure = pkgs.closureInfo { rootPaths = [ drv ]; };
+    closure = pkgs.closureInfo {
+      rootPaths = [
+        drv
+        pkgs.bashNonInteractive
+      ];
+    };
     nativeBuildInputs = [
       pkgs.cctools
       pkgs.rcodesign
@@ -40,6 +46,7 @@ pkgs.runCommandCC "${drv.name}-bundle"
     install -Dm755 ${libredirect}/lib/libredirect.dylib "$redirect"
     install_name_tool -id @executable_path/../libexec/libredirect.dylib "$redirect"
     rcodesign sign "$redirect"
+    ln -s "..${pkgs.bashNonInteractive}/bin/sh" "$out/libexec/sh"
 
     mkdir -p "$out/nix/store"
     while IFS= read -r path; do

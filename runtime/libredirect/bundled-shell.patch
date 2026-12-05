@@ -1,0 +1,99 @@
+Launch the bundled sh for /bin/sh and bundled shell scripts
+
+Darwin's system() spawns /bin/sh. Select the interposed shell at exec or
+spawn time so libc retains its signal and wait semantics and the command
+string reaches sh intact. Use the same shell for a bundled script whose
+shebang names /bin/sh.
+
+diff --git a/libredirect.c b/libredirect.c
+index d4bae4e..cf76e53 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -43,6 +43,7 @@ static char * to[MAX_REDIRECTS];
+
+ static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+ static char bundle_root[PATH_MAX];
++static char bundle_shell[PATH_MAX];
+
+ static void init_bundle_redirect(void)
+ {
+@@ -67,6 +68,9 @@ static void init_bundle_redirect(void)
+     if (snprintf(store, sizeof(store), "%s/nix/store/", bundle_root) >= (int)sizeof(store)) {
+         errx(1, "libredirect: bundle path too long");
+     }
++    if (snprintf(bundle_shell, sizeof(bundle_shell), "%s/sh", libexec) >= (int)sizeof(bundle_shell)) {
++        errx(1, "libredirect: shell path too long");
++    }
+
+     from[0] = "/nix/store/";
+     to[0] = store;
+@@ -416,7 +420,7 @@ WRAPPER(int, execv)(const char * path, char * const argv[])
+ {
+     int (*execv_real) (const char * path, char * const argv[]) = LOOKUP_REAL(execv);
+     char buf[PATH_MAX];
+-    return execv_real(rewrite(path, buf), argv);
++    return execv_real(select_shell(rewrite(path, buf)), argv);
+ }
+ WRAPPER_DEF(execv)
+
+diff --git a/shebang.h b/shebang.h
+index d83bf29..055d37c 100644
+--- a/shebang.h
++++ b/shebang.h
+@@ -15,7 +15,17 @@ struct script_call {
+     size_t argv_bytes;
+ };
+
+-static int read_store_shebang(int dirfd, const char *path, char *line)
++// Called after rewrite() initializes the default bundle mapping. Explicit
++// NIX_REDIRECTS leaves bundle_shell empty and selects the caller's mapping.
++static const char *select_shell(const char *path)
++{
++    if (bundle_shell[0] && path && strcmp(path, "/bin/sh") == 0) {
++        return bundle_shell;
++    }
++    return path;
++}
++
++static int read_bundled_shebang(int dirfd, const char *path, char *line)
+ {
+     struct stat st;
+     if (fstatat(dirfd, path, &st, 0) < 0 || !S_ISREG(st.st_mode) ||
+@@ -50,7 +60,9 @@ static int read_store_shebang(int dirfd, const char *path, char *line)
+     }
+     *end = '\0';
+     const char *interpreter = line + 2 + strspn(line + 2, " \t");
+-    return strncmp(interpreter, "/nix/store/", sizeof("/nix/store/") - 1) == 0;
++    size_t length = strcspn(interpreter, " \t");
++    return strncmp(interpreter, "/nix/store/", sizeof("/nix/store/") - 1) == 0 ||
++           (length == sizeof("/bin/sh") - 1 && memcmp(interpreter, "/bin/sh", length) == 0);
+ }
+
+ static int set_interpreter_argv(struct script_call *call)
+@@ -83,7 +95,7 @@ static int set_interpreter_argv(struct script_call *call)
+         memcpy(args + count, call->argv + 1, tail * sizeof(char *));
+     }
+     args[count + tail] = NULL;
+-    call->path = rewrite(words[0], call->interpreter);
++    call->path = select_shell(rewrite(words[0], call->interpreter));
+     args[0] = (char *)call->path;
+     call->argv = args;
+     return 0;
+@@ -92,7 +104,7 @@ static int set_interpreter_argv(struct script_call *call)
+ static int prepare_script_call(struct script_call *call, const char *path, char *const argv[],
+                                const posix_spawn_file_actions_t *actions)
+ {
+-    call->path = path;
++    call->path = select_shell(path);
+     call->argv = argv;
+     if (!path || !bundle_root[0] ||
+         (*path == '/' && strncmp(path, to[0], strlen(to[0])) != 0)) {
+@@ -104,7 +116,7 @@ static int prepare_script_call(struct script_call *call, const char *path, char
+         return 0;
+     }
+     int dirfd = script_directory(actions, probe);
+-    if (dirfd == -1 || !read_store_shebang(dirfd, probe, call->line)) {
++    if (dirfd == -1 || !read_bundled_shebang(dirfd, probe, call->line)) {
+         return 0;
+     }
+     // Let the kernel handle credential transitions, including spawn RESETIDS.

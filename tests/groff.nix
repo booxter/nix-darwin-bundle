@@ -1,12 +1,9 @@
 {
-  bundle,
+  archiveBundle,
   groff,
   runCommand,
 }:
 let
-  archive = runCommand "groff-bundle.tar.gz" { allowedReferences = [ ]; } ''
-    tar -C ${bundle groff} -czf "$out" .
-  '';
   # The sandbox needs the name for the negative control. Giving it the
   # derivation as an input would also grant it access to the original files.
   original = builtins.unsafeDiscardStringContext groff.outPath;
@@ -14,7 +11,7 @@ in
 runCommand "groff-relocation" { } ''
   root="$(pwd -P)/moved bundle"
   mkdir "$root" elsewhere
-  tar -xf ${archive} -C "$root"
+  tar -xf ${archiveBundle groff} -C "$root"
   cd elsewhere
 
   data=share/groff/${groff.version}
