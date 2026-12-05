@@ -1,5 +1,6 @@
 #include <err.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,32 @@ static int launch_error(int error)
     // A helper can exit with the same number as an errno.
     fprintf(stderr, "launch error %d\n", error);
     return error;
+}
+
+static void set_spawn_directory(posix_spawn_file_actions_t *actions)
+{
+    const char *dir = getenv("SPAWN_DIR");
+    if (!dir || !*dir) {
+        return;
+    }
+
+    const char *use_fd = getenv("SPAWN_FD");
+    int error;
+    if (use_fd && *use_fd) {
+        int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd < 0) {
+            err(1, "open spawn directory");
+        }
+        error = posix_spawn_file_actions_addfchdir_np(actions, fd);
+    } else {
+        error = posix_spawn_file_actions_addchdir_np(actions, dir);
+    }
+    if (!error) {
+        error = posix_spawn_file_actions_addchdir_np(actions, "bin");
+    }
+    if (error) {
+        errx(1, "spawn directory: %s", strerror(error));
+    }
 }
 
 int main(int argc, char **argv)
@@ -41,6 +68,7 @@ int main(int argc, char **argv)
         errx(1, "redirect fd 9: %s", strerror(error));
     }
     pid_t child;
+    set_spawn_directory(&actions);
     error = posix_spawnp(&child, args[0], &actions, NULL, args, empty_env);
     posix_spawn_file_actions_destroy(&actions);
     if (error) {

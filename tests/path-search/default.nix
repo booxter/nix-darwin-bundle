@@ -55,24 +55,48 @@ in
     chmod +x "$root${first}/bin/plain-helper"
 
     run() {
-      env -i PARENT_MARK=passed "$root/bin/parent" "$method" "$@"
+      env -i PARENT_MARK=passed SPAWN_DIR="$spawn_dir" SPAWN_FD="$spawn_fd" \
+        "$root/bin/parent" "$method" "$@"
     }
     check() {
       local expected=$1
       shift
-      run "$@" "$method" 'two words' "" > actual
-      printf '%s\n' "$root$expected/bin/helper" "$root${bashNonInteractive}/bin/bash" > expected
-      diff -u expected actual
+      run "$@" "$method" 'two words' "" > "$elsewhere/actual"
+      printf '%s\n' "$expected" "$root${bashNonInteractive}/bin/bash" > "$elsewhere/expected"
+      diff -u "$elsewhere/expected" "$elsewhere/actual"
     }
+    spawn_dir=
+    spawn_fd=
+    first_bin="$root${first}/bin"
+    second_bin="$root${second}/bin"
+    ln -s "$first_bin/helper" linked-helper
+    mkdir bin
+    printf '%s\n' '#!${bashNonInteractive}/bin/bash' 'echo "$BASH"' > bin/helper
+    chmod +x bin/helper
+    elsewhere=$PWD
     for method in exec spawn; do
-      check ${first} @helpers helper
-      check ${second} "${second}/bin:${first}/bin" helper
-      check ${second} "${first}/bin" ${second}/bin/helper
+      check "$first_bin/helper" @helpers helper
+      check "$second_bin/helper" "${second}/bin:${first}/bin" helper
+      check "$second_bin/helper" "${first}/bin" ${second}/bin/helper
       chmod a-x "$root${first}/bin/helper"
-      check ${second} @helpers helper
+      check "$second_bin/helper" @helpers helper
       chmod u+x "$root${first}/bin/helper"
 
       [[ "$(run @helpers plain-helper)" == plain-helper ]]
+      check ./linked-helper @helpers ./linked-helper
+      (
+        cd "$first_bin"
+        check ./helper @helpers ./helper
+        check ./helper . helper
+      )
+    done
+
+    method=spawn
+    for spawn_fd in "" yes; do
+      spawn_dir="$root${first}"
+      check ./helper . helper
+      spawn_dir="$elsewhere"
+      (cd "$first_bin" && [[ "$(run . ./helper)" == "${bashNonInteractive}/bin/bash" ]])
     done
     touch "$out"
   '';

@@ -10,7 +10,11 @@ let
       ./runtime/libredirect/dlopen.patch
       ./runtime/libredirect/script-helpers.patch
       ./runtime/libredirect/path-search.patch
+      ./runtime/libredirect/relative-scripts.patch
     ];
+    env = (old.env or { }) // {
+      C_INCLUDE_PATH = "${pkgs.darwin.xnuHeaders}/include";
+    };
   });
   # LIEF can grow the Mach-O header when its padding is too small for the interposer load command.
   python = pkgs.python3.withPackages (ps: [ ps.lief ]);

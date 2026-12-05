@@ -34,9 +34,17 @@ runCommand "script-helper-relocation" { } ''
   env -i "$root/bin/parent" exec > executed
   diff -u expected executed
 
+  ln -s "$script" helper
+  printf '%s\n' "$root${bashNonInteractive}/bin/bash" ./helper > expected
+  env -i HELPER_PATH=./helper "$root/bin/parent" spawn
+  diff -u expected spawned
+  env -i HELPER_PATH=./helper "$root/bin/parent" exec > executed
+  diff -u expected executed
+
   chmod a-x "$script"
   for method in spawn exec; do
     env -i "$root/bin/parent" "$method" denied
+    env -i HELPER_PATH=./helper "$root/bin/parent" "$method" denied
   done
   touch "$out"
 ''

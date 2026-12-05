@@ -1,0 +1,178 @@
+Resolve relative script helpers inside the bundled store
+
+Identify the opened script by its physical path but pass its original name
+to the interpreter. For spawn, inspect XNU's file actions to resolve the
+script from the child's working directory without replaying the actions.
+
+diff --git a/libredirect.c b/libredirect.c
+index 03cadf9..d4bae4e 100644
+--- a/libredirect.c
++++ b/libredirect.c
+@@ -393,7 +393,7 @@ WRAPPER(int, posix_spawn)(pid_t * pid, const char * path,
+         char * const argv[], char * const envp[]) = LOOKUP_REAL(posix_spawn);
+     char buf[PATH_MAX];
+     struct script_call call = {0};
+-    int error = prepare_script_call(&call, rewrite(path, buf), argv);
++    int error = prepare_script_call(&call, rewrite(path, buf), argv, file_actions);
+     if (!error) {
+         error = posix_spawn_real(pid, call.path, file_actions, attrp, call.argv, envp);
+     }
+@@ -432,7 +432,7 @@ WRAPPER(int, execve)(const char * path, char * const argv[], char * const envp[]
+     int (*execve_real) (const char *, char * const argv[], char * const envp[]) = LOOKUP_REAL(execve);
+     char buf[PATH_MAX];
+     struct script_call call = {0};
+-    int error = prepare_script_call(&call, rewrite(path, buf), argv);
++    int error = prepare_script_call(&call, rewrite(path, buf), argv, NULL);
+     if (!error) {
+         execve_real(call.path, call.argv, envp);
+         error = errno;
+diff --git a/path-search.h b/path-search.h
+index 9addcd1..cde0655 100644
+--- a/path-search.h
++++ b/path-search.h
+@@ -11,7 +11,7 @@ struct spawn_request {
+ static int launch_candidate(const char *path, char *const argv[], const struct spawn_request *spawn)
+ {
+     struct script_call call = {0};
+-    int error = prepare_script_call(&call, path, argv);
++    int error = prepare_script_call(&call, path, argv, spawn ? spawn->actions : NULL);
+     if (!error) {
+         // The candidate contains a slash. Libc skips PATH lookup and retains
+         // the platform's shell fallback for executable text without a shebang.
+diff --git a/shebang.h b/shebang.h
+index 6129b30..d83bf29 100644
+--- a/shebang.h
++++ b/shebang.h
+@@ -1,5 +1,6 @@
+ #include <errno.h>
+ #include <sys/mman.h>
++#include "spawn-path.h"
+
+ // XNU's IMG_SHSIZE is private. The kernel looks for a newline or comment
+ // in the first 512 bytes and splits the interpreter and flags on spaces or tabs.
+@@ -14,16 +15,26 @@ struct script_call {
+     size_t argv_bytes;
+ };
+
+-static int read_store_shebang(const char *path, char *line)
++static int read_store_shebang(int dirfd, const char *path, char *line)
+ {
+     struct stat st;
+-    if (stat(path, &st) < 0 || !S_ISREG(st.st_mode) || (st.st_mode & (S_ISUID | S_ISGID))) {
++    if (fstatat(dirfd, path, &st, 0) < 0 || !S_ISREG(st.st_mode) ||
++        (st.st_mode & (S_ISUID | S_ISGID))) {
+         return 0;
+     }
+-    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
++    int fd = openat(dirfd, path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+     if (fd < 0) {
+         return 0;
+     }
++
++    // Check the opened file so relative paths, symlinks and ".." all use
++    // the physical store boundary. Keep the caller's script name for argv.
++    char physical[PATH_MAX];
++    if (fcntl(fd, F_GETPATH, physical) < 0 || strncmp(physical, to[0], strlen(to[0])) != 0) {
++        close(fd);
++        return 0;
++    }
++
+     ssize_t size;
+     do {
+         size = read(fd, line, shebang_limit);
+@@ -78,21 +89,29 @@ static int set_interpreter_argv(struct script_call *call)
+     return 0;
+ }
+
+-static int prepare_script_call(struct script_call *call, const char *path, char *const argv[])
++static int prepare_script_call(struct script_call *call, const char *path, char *const argv[],
++                               const posix_spawn_file_actions_t *actions)
+ {
+     call->path = path;
+     call->argv = argv;
+-    // Relative paths can depend on spawn file actions. Only handle absolute
+-    // paths inside the bundled store under the default redirect.
+-    if (!path || !bundle_root[0] || strncmp(path, to[0], strlen(to[0])) != 0 ||
+-        !read_store_shebang(path, call->line)) {
++    if (!path || !bundle_root[0] ||
++        (*path == '/' && strncmp(path, to[0], strlen(to[0])) != 0)) {
++        return 0;
++    }
++
++    char probe[PATH_MAX];
++    if (strlcpy(probe, path, sizeof(probe)) >= sizeof(probe)) {
++        return 0;
++    }
++    int dirfd = script_directory(actions, probe);
++    if (dirfd == -1 || !read_store_shebang(dirfd, probe, call->line)) {
+         return 0;
+     }
+     // Let the kernel handle credential transitions, including spawn RESETIDS.
+     if (getuid() != geteuid() || getgid() != getegid()) {
+         return 0;
+     }
+-    if (faccessat(AT_FDCWD, path, X_OK, AT_EACCESS) < 0) {
++    if (faccessat(dirfd, probe, X_OK, AT_EACCESS) < 0) {
+         return errno;
+     }
+     return set_interpreter_argv(call);
+diff --git a/spawn-path.h b/spawn-path.h
+new file mode 100644
+index 0000000..9731389
+--- /dev/null
++++ b/spawn-path.h
+@@ -0,0 +1,54 @@
++#include <malloc/malloc.h>
++#include <sys/spawn_internal.h>
++
++// Work backwards from the child's final cwd. An absolute chdir or an
++// fchdir fixes the base for all subsequent relative directory changes.
++static int script_directory(const posix_spawn_file_actions_t *actions, char path[PATH_MAX])
++{
++    if (path[0] == '/' || !actions || !*actions) {
++        return AT_FDCWD;
++    }
++
++    // Darwin exposes no public iterator. Check the allocation before reading
++    // XNU's action records and defer to spawn on an unfamiliar layout.
++    const struct _posix_spawn_file_actions *list = *actions;
++    size_t size = malloc_size(list);
++    if (size < sizeof(*list) || list->psfa_act_count < 0 ||
++        list->psfa_act_count > list->psfa_act_alloc ||
++        (size_t)list->psfa_act_alloc > (size - sizeof(*list)) / sizeof(_psfa_action_t)) {
++        return -1;
++    }
++
++    for (int i = list->psfa_act_count; i > 0; --i) {
++        const _psfa_action_t *action = &list->psfa_act_acts[i - 1];
++        switch (action->psfaa_type) {
++        case PSFA_FCHDIR:
++            // Darwin's spawn fchdir looks up the fd in the calling process.
++            return action->psfaa_filedes;
++        case PSFA_CHDIR:
++            break;
++        case PSFA_DUP2:
++        case PSFA_OPEN:
++        case PSFA_CLOSE:
++        case PSFA_INHERIT:
++        case PSFA_FILEPORT_DUP2:
++            continue;
++        default:
++            return -1;
++        }
++
++        const char *dir = action->psfaa_chdirargs.psfac_path;
++        size_t prefix = strnlen(dir, PATH_MAX);
++        size_t length = strlen(path);
++        if (!prefix || prefix + length + 2 > PATH_MAX) {
++            return -1;
++        }
++        memmove(path + prefix + 1, path, length + 1);
++        memcpy(path, dir, prefix);
++        path[prefix] = '/';
++        if (path[0] == '/') {
++            break;
++        }
++    }
++    return AT_FDCWD;
++}
