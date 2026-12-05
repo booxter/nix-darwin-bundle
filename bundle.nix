@@ -21,7 +21,7 @@ let
   python = pkgs.python3.withPackages (ps: [ ps.lief ]);
 in
 drv:
-pkgs.runCommand "${drv.name}-bundle"
+pkgs.runCommandCC "${drv.name}-bundle"
   {
     executable = pkgs.lib.getExe drv;
     closure = pkgs.closureInfo { rootPaths = [ drv ]; };
@@ -31,7 +31,15 @@ pkgs.runCommand "${drv.name}-bundle"
     ];
   }
   ''
-    ${bundler}/bin/nix-darwin-bundle "$executable" "$out"
+    program="$out/bin/''${executable##*/}"
+    if head -c 2 "$executable" | grep -q '^#!'; then
+      mkdir -p "$out/bin"
+      printf '%s\0' "$executable" > script-path
+      "$CC" -std=c23 --embed-dir=. ${./runtime/script-launcher.c} -o "$program"
+    else
+      ${bundler}/bin/nix-darwin-bundle "$executable" "$out"
+    fi
+
     redirect="$out/libexec/libredirect.dylib"
     install -Dm755 ${libredirect}/lib/libredirect.dylib "$redirect"
     install_name_tool -id @executable_path/../libexec/libredirect.dylib "$redirect"
@@ -42,5 +50,5 @@ pkgs.runCommand "${drv.name}-bundle"
       cp -R "$path" "$out/nix/store/"
     done < "$closure/store-paths"
 
-    ${python}/bin/python ${./runtime/relocate.py} "$out" "$out/bin/''${executable##*/}"
+    ${python}/bin/python ${./runtime/relocate.py} "$out" "$program"
   ''

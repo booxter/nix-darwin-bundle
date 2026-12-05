@@ -6,6 +6,7 @@ let
 in
 {
   relocated-cli = check ./relocated-cli.nix;
+  script-cli = check ./script-cli.nix;
   linked-cli = check ./linked-cli.nix;
   transitive-cli = checkBridge (callPackage ./transitive/absolute.nix { });
   loader-path = checkBridge (callPackage ./transitive/loader-path.nix { });
