@@ -5,4 +5,5 @@ in
 {
   relocated-cli = check ./relocated-cli.nix;
   linked-cli = check ./linked-cli.nix;
+  transitive-cli = check ./transitive-cli.nix;
 }

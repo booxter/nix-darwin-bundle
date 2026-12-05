@@ -10,14 +10,14 @@ import (
 	"strings"
 )
 
-func executableLibraries(executable string) ([]string, error) {
-	image, err := macho.Open(executable)
+func importedLibraries(path string, want macho.Type) ([]string, error) {
+	image, err := macho.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("read Mach-O executable %s: %w", executable, err)
+		return nil, fmt.Errorf("read Mach-O image %s: %w", path, err)
 	}
 	defer image.Close()
-	if image.Type != macho.TypeExec {
-		return nil, fmt.Errorf("%s is not a Mach-O executable", executable)
+	if image.Type != want {
+		return nil, fmt.Errorf("%s: expected Mach-O type %s, got %s", path, want, image.Type)
 	}
 	return image.ImportedLibraries()
 }
@@ -27,31 +27,61 @@ func isSystemLibrary(path string) bool {
 }
 
 func bundle(executable, output string) error {
-	libraries, err := executableLibraries(executable)
+	writer := bundleWriter{
+		libDir: filepath.Join(output, "lib"),
+		copied: make(map[string]string),
+	}
+	target := filepath.Join(output, "bin", filepath.Base(executable))
+	return writer.copyImage(executable, target, macho.TypeExec)
+}
+
+type bundleWriter struct {
+	libDir string
+	copied map[string]string // resolved source path to bundled path
+}
+
+func (b *bundleWriter) copyLibrary(path string) (string, error) {
+	source, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	if target, ok := b.copied[source]; ok {
+		return target, nil
+	}
+
+	target := filepath.Join(b.libDir, filepath.Base(path))
+	// Record the destination before following imports so a cycle can link back to it.
+	b.copied[source] = target
+	return target, b.copyImage(source, target, macho.TypeDylib)
+}
+
+func (b *bundleWriter) copyImage(source, target string, kind macho.Type) error {
+	libraries, err := importedLibraries(source, kind)
 	if err != nil {
 		return err
 	}
-
-	target := filepath.Join(output, "bin", filepath.Base(executable))
-	if err := copyFile(executable, target); err != nil {
+	if err := copyFile(source, target); err != nil {
 		return err
 	}
 
 	var changes []string
+	if kind == macho.TypeDylib {
+		changes = append(changes, "-id", "@rpath/"+filepath.Base(target))
+	}
 	for _, library := range libraries {
 		if !filepath.IsAbs(library) || isSystemLibrary(library) {
 			continue
 		}
 
-		name := filepath.Base(library)
-		dst := filepath.Join(output, "lib", name)
-		if err := copyFile(library, dst); err != nil {
+		dst, err := b.copyLibrary(library)
+		if err != nil {
 			return err
 		}
-		if err := editLoadCommands(dst, "-id", "@rpath/"+name); err != nil {
+		relative, err := filepath.Rel(filepath.Dir(target), dst)
+		if err != nil {
 			return err
 		}
-		changes = append(changes, "-change", library, "@loader_path/../lib/"+name)
+		changes = append(changes, "-change", library, "@loader_path/"+relative)
 	}
 	if len(changes) == 0 {
 		return nil
